@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kallipoli Memory Walk — Local Offline JSON Creator (pois.json)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS & JS for Interactive Coordinate Picker -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- ==================== TOP STUDIO BAR ==================== -->
+    <header class="bg-slate-900 text-white px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md shrink-0 z-20 border-b border-slate-800">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-teal-600 flex items-center justify-center shadow">
+                <i data-lucide="file-json" class="w-4 h-4 text-white"></i>
+            </div>
+            <div class="flex items-center gap-2">
+                <h1 class="font-extrabold text-base sm:text-lg leading-tight">JSON Studio</h1>
+                <span class="px-2 py-0.5 rounded-md bg-teal-500/20 border border-teal-400/30 text-teal-300 text-[11px] font-bold">pois.json</span>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <label class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer border border-white/15 transition">
+                <i data-lucide="folder-open" class="w-4 h-4 text-teal-300"></i>
+                <span>Άνοιγμα</span>
+                <input type="file" accept=".json" class="hidden" onchange="importJsonFile(event)">
+            </label>
+
+            <button onclick="previewRawJson()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 border border-white/15 transition">
+                <i data-lucide="code-2" class="w-4 h-4 text-slate-300"></i>
+                <span>JSON</span>
+            </button>
+
+            <button onclick="downloadJsonFile()" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md transition">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Εξαγωγή pois.json</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN STUDIO WORKSPACE ==================== -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- Left Sidebar: List of POIs in JSON -->
+        <aside class="w-full lg:w-72 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col shrink-0 max-h-56 lg:max-h-full">
+            <div class="p-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-600">Σημεία (<span id="poiCount">0</span>)</span>
+                <button onclick="addNewPoi()" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1 transition">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <span>Προσθήκη</span>
+                </button>
+            </div>
+
+            <div id="poiSidebarList" class="flex-1 overflow-y-auto p-2 space-y-1.5">
+                <!-- Populated dynamically -->
+            </div>
+
+            <div class="p-2.5 bg-slate-50 border-t border-slate-200 flex justify-center text-xs">
+                <button onclick="loadStarterTemplate()" class="text-slate-500 hover:text-rose-600 flex items-center gap-1 transition">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    <span>Επαναφορά προτύπου</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Right Main Area: Detailed Form -->
+        <main class="flex-1 overflow-y-auto p-4 sm:p-6">
+            <form id="poiForm" onsubmit="saveCurrentPoi(event)" class="max-w-4xl mx-auto space-y-5">
+                
+                <!-- Section 1: Coordinates & Interactive Map Picker -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                        <h2 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                            <i data-lucide="map-pin" class="w-4 h-4 text-teal-600"></i>
+                            <span>Τοποθεσία</span>
+                        </h2>
+                        <span class="text-[11px] text-slate-400">Κλικ στον χάρτη</span>
+                    </div>
+
+                    <div id="pickerMap" class="w-full h-48 rounded-xl border border-slate-200 z-10"></div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Latitude *</label>
+                            <input type="number" step="any" id="fLat" required class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Longitude *</label>
+                            <input type="number" step="any" id="fLng" required class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Χρονολογία / Ετικέτα</label>
+                            <input type="text" id="fYear" placeholder="1927–2027" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Trilingual Content (EL / EN / FR) -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
+                    <h2 class="font-bold text-slate-800 text-sm flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                        <i data-lucide="languages" class="w-4 h-4 text-teal-600"></i>
+                        <span>Περιεχόμενο (EL / EN / FR)</span>
+                    </h2>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Τίτλος (EL) *</label>
+                            <input type="text" id="fTitleEl" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Title (EN)</label>
+                            <input type="text" id="fTitleEn" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Titre (FR)</label>
+                            <input type="text" id="fTitleFr" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-teal-800 mb-1">Συμπερίληψη (EL)</label>
+                            <textarea id="fIncEl" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-teal-800 mb-1">Inclusion (EN)</label>
+                            <textarea id="fIncEn" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-teal-800 mb-1">Inclusion (FR)</label>
+                            <textarea id="fIncFr" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Περιγραφή (EL) *</label>
+                            <textarea id="fDescEl" rows="3" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Description (EN)</label>
+                            <textarea id="fDescEn" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Description (FR)</label>
+                            <textarea id="fDescFr" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 3: Media Links -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
+                    <h2 class="font-bold text-slate-800 text-sm flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                        <i data-lucide="link" class="w-4 h-4 text-emerald-600"></i>
+                        <span>Πολυμέσα (URLs)</span>
+                    </h2>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Εικόνα URL</label>
+                            <input type="url" id="fImageUrl" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Βίντεο URL (YouTube / Vimeo / MP4)</label>
+                            <input type="url" id="fVideoUrl" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Ήχος EL (.mp3)</label>
+                            <input type="url" id="fAudioEl" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Audio EN (.mp3)</label>
+                            <input type="url" id="fAudioEn" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Audio FR (.mp3)</label>
+                            <input type="url" id="fAudioFr" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 4: Quiz Configuration -->
+                <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <h2 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+                            <i data-lucide="help-circle" class="w-4 h-4 text-teal-600"></i>
+                            <span>Κουίζ</span>
+                        </h2>
+                        <select id="fQuizType" onchange="toggleQuizFields()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800">
+                            <option value="builtin">Ενσωματωμένο Κουίζ</option>
+                            <option value="google_form">Google Form URL</option>
+                            <option value="kahoot">Kahoot! URL</option>
+                        </select>
+                    </div>
+
+                    <!-- External Quiz URL (Google Form / Kahoot) -->
+                    <div id="extQuizBox" class="hidden bg-teal-50/70 p-3.5 rounded-xl border border-teal-200">
+                        <label class="block text-xs font-semibold text-teal-950 mb-1">Quiz URL *</label>
+                        <input type="url" id="fQuizExtUrl" placeholder="https://docs.google.com/forms/... ή https://kahoot.it/..." class="w-full px-3 py-2 rounded-xl border border-teal-300 bg-white text-xs">
+                    </div>
+
+                    <!-- External Quiz URL (Google Form / Kahoot) -->
+                    <div id="extQuizBox" class="hidden bg-indigo-50/70 p-3.5 rounded-xl border border-indigo-200">
+                        <label class="block text-xs font-semibold text-indigo-950 mb-1">Quiz URL *</label>
+                        <input type="url" id="fQuizExtUrl" placeholder="https://docs.google.com/forms/... ή https://kahoot.it/..." class="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs">
+                    </div>
+
+                    <!-- Built-in Multiple Choice Fields -->
+                    <div id="builtInQuizBox" class="space-y-3">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Ερώτηση (EL)</label>
+                                <input type="text" id="fQuizQEl" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Question (EN)</label>
+                                <input type="text" id="fQuizQEn" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Question (FR)</label>
+                                <input type="text" id="fQuizQFr" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Επιλογή A (EL)</label>
+                                <input type="text" id="fOpt0El" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Επιλογή B (EL)</label>
+                                <input type="text" id="fOpt1El" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Επιλογή Γ (EL)</label>
+                                <input type="text" id="fOpt2El" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Options EN (A | B | C)</label>
+                                <input type="text" id="fOptsEn" placeholder="Opt A | Opt B | Opt C" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Options FR (A | B | C)</label>
+                                <input type="text" id="fOptsFr" placeholder="Opt A | Opt B | Opt C" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-emerald-800 mb-1">Σωστή Απάντηση</label>
+                                <select id="fCorrectIdx" class="w-full px-3 py-2 rounded-xl border border-emerald-400 bg-emerald-50/40 text-xs font-bold">
+                                    <option value="0">Επιλογή A</option>
+                                    <option value="1">Επιλογή B</option>
+                                    <option value="2">Επιλογή Γ</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Κάρτα Γνώσης (EL)</label>
+                            <input type="text" id="fKnowledgeEl" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex items-center justify-between gap-3 pb-8">
+                    <button type="button" onclick="deleteSelectedPoi()" class="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 transition">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        <span>Διαγραφή</span>
+                    </button>
+
+                    <button type="submit" class="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold shadow-md flex items-center gap-2 transition">
+                        <i data-lucide="check" class="w-4 h-4"></i>
+                        <span>Αποθήκευση</span>
+                    </button>
+                </div>
+            </form>
+        </main>
+    </div>
+
+    <!-- ==================== RAW JSON PREVIEW MODAL ==================== -->
+    <div id="jsonPreviewModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-3xl max-h-[85vh] rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+            <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <h3 class="font-bold text-sm flex items-center gap-2">
+                    <i data-lucide="code-2" class="w-4 h-4 text-teal-400"></i>
+                    <span>pois.json</span>
+                </h3>
+                <div class="flex items-center gap-2">
+                    <button onclick="copyJsonToClipboard()" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        <span>Αντιγραφή</span>
+                    </button>
+                    <button onclick="document.getElementById('jsonPreviewModal').classList.add('hidden')" class="p-1.5 rounded-lg hover:bg-white/20">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+            <textarea id="rawJsonTextarea" readonly class="flex-1 p-4 font-mono text-xs bg-slate-900 text-teal-300 resize-none focus:outline-none"></textarea>
+        </div>
+    </div>
+
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div id="toastBox" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl border border-white/15 text-xs sm:text-sm font-medium flex items-center gap-2">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-teal-400"></i>
+        <span id="toastMessage">Μήνυμα</span>
+    </div>
+
+    <!-- ==================== LOCAL JSON STUDIO LOGIC ==================== -->
+    <script>
+        function ensureLeafletLoaded() {
+            return new Promise((resolve, reject) => {
+                if (typeof window.L !== 'undefined') {
+                    resolve();
+                    return;
+                }
+                const css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+                document.head.appendChild(css);
+
+                const script = document.createElement('script');
+                script.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+                script.onload = () => resolve();
+                script.onerror = () => reject(new Error('Leaflet failed to load'));
+                document.head.appendChild(script);
+            });
+        }
+
+        // Starter dataset for Kallipoli
+        const starterTemplate = [
+            {
+                id: 1,
+                lat: 37.9308,
+                lng: 23.6345,
+                year: "Σήμερα / Today",
+                image: "https://placehold.co/800x450/162b47/ffffff?text=ΓΕ.Λ.+Καλλίπολης+-+Αφετηρία",
+                audioUrl: { el: "", en: "", fr: "" },
+                videoUrl: "",
+                title: {
+                    el: "ΓΕ.Λ. Καλλίπολης (Αφετηρία Διαδρομής)",
+                    en: "General High School of Kallipoli (Starting Point)",
+                    fr: "Lycée Général de Kallipoli (Point de départ)"
+                },
+                inclusionNote: {
+                    el: "Η νέα γενιά της Καλλίπολης ερευνά, διαφυλάσσει και μοιράζεται την ιστορία φιλοξενίας της γειτονιάς σε τρεις γλώσσες.",
+                    en: "The new generation of Kallipoli researches, preserves, and shares the neighborhood's history of hospitality in three languages.",
+                    fr: "La nouvelle génération de Kallipoli recherche, préserve et partage l'histoire d'hospitalité du quartier en trois langues."
+                },
+                description: {
+                    el: "Το ταξίδι μας ξεκινά από το Γενικό Λύκειο Καλλίπολης. Εδώ, οι μαθητές γίνονται ενεργοί ερευνητές της τοπικής ιστορίας, συνδέοντας τις μνήμες των προσφύγων του 1922 με τις σύγχρονες αξίες της συμπερίληψης.",
+                    en: "Our journey begins at the General High School of Kallipoli, connecting the memories of the 1922 refugees with modern values of inclusion.",
+                    fr: "Notre voyage commence au Lycée Général de Kallipoli, reliant les souvenirs des réfugiés de 1922 aux valeurs modernes d'inclusion."
+                },
+                quiz: {
+                    type: "builtin",
+                    externalUrl: "",
+                    question: {
+                        el: "Ποιο είναι το κοινό στοιχείο που ενώνει τη σημερινή μαθητική κοινότητα με τους πρώτους κατοίκους της Καλλίπολης;",
+                        en: "What common thread unites today's student community with the first residents of Kallipoli?",
+                        fr: "Quel point commun unit la communauté scolaire actuelle aux premiers habitants de Kallipoli ?"
+                    },
+                    options: {
+                        el: ["Η απομόνωση", "Η φιλοξενία, η αλληλεγγύη και η συνύπαρξη", "Η ναυτιλία"],
+                        en: ["Isolation", "Hospitality, solidarity, and coexistence", "Shipping"],
+                        fr: ["L'isolement", "L'hospitalité, la solidarité et la coexistence", "La navigation"]
+                    },
+                    correctIndex: 1,
+                    knowledgeCard: {
+                        el: "Η Καλλίπολη γεννήθηκε ως τόπος υποδοχής και αλληλοβοήθειας.",
+                        en: "Kallipoli was born as a place of welcome and mutual aid.",
+                        fr: "Kallipoli est née comme un lieu d'accueil et d'entraide."
+                    }
+                }
+            },
+            {
+                id: 2,
+                lat: 37.9322,
+                lng: 23.6362,
+                year: "1927–2027 (100 Χρόνια)",
+                image: "https://placehold.co/800x450/8c3b2b/ffffff?text=Ι.Ν.+Αγίας+Παρασκευής+1927-2027",
+                audioUrl: { el: "", en: "", fr: "" },
+                videoUrl: "",
+                title: {
+                    el: "Ι.Ν. Αγίας Παρασκευής Καλλίπολης (1927–2027)",
+                    en: "Church of Agia Paraskevi of Kallipoli (1927–2027)",
+                    fr: "Église Sainte-Parascève de Kallipoli (1927–2027)"
+                },
+                inclusionNote: {
+                    el: "Πέρα από τόπος λατρείας, ο ναός λειτούργησε ως κέντρο συσσιτίων, στήριξης απόρων και διαφύλαξης των προσφυγικών κειμηλίων.",
+                    en: "Beyond worship, the church served as a center for soup kitchens and support for impoverished families.",
+                    fr: "Au-delà du culte, l'église a servi de centre de soupes populaires et de soutien aux familles démunies."
+                },
+                description: {
+                    el: "Ιδρύθηκε το 1927 από πρόσφυγες της Καλλίπολης της Ανατολικής Θράκης και φέτος συμπληρώνει 100 χρόνια ζωής και κοινωνικής προσφοράς.",
+                    en: "Founded in 1927 by refugees from Gallipoli in Eastern Thrace, celebrating 100 years of life and social service.",
+                    fr: "Fondée en 1927 par des réfugiés de Gallipoli en Thrace orientale, célébrant 100 ans de vie."
+                },
+                quiz: {
+                    type: "builtin",
+                    externalUrl: "",
+                    question: {
+                        el: "Ποια χρονιά ιδρύθηκε ο Ι.Ν. Αγίας Παρασκευής Καλλίπολης;",
+                        en: "In which year was the Church of Agia Paraskevi founded?",
+                        fr: "En quelle année l'église Sainte-Parascève a-t-elle été fondée ?"
+                    },
+                    options: {
+                        el: ["1889", "1927", "1955"],
+                        en: ["1889", "1927", "1955"],
+                        fr: ["1889", "1927", "1955"]
+                    },
+                    correctIndex: 1,
+                    knowledgeCard: {
+                        el: "Το 1927 οι πρόσφυγες έστησαν τον πρώτο ναό μεταφέροντας κειμήλια από την Ανατολική Θράκη.",
+                        en: "In 1927, refugees erected the first church bringing heirlooms from Eastern Thrace.",
+                        fr: "En 1927, les réfugiés ont érigé la première église avec des reliques de Thrace orientale."
+                    }
+                }
+            },
+            {
+                id: 3,
+                lat: 37.9310,
+                lng: 23.6318,
+                year: "Ιδρ. 1889",
+                image: "https://placehold.co/800x450/1e3a5f/ffffff?text=Χατζηκυριάκειο+Ίδρυμα+1889",
+                audioUrl: { el: "", en: "", fr: "" },
+                videoUrl: "",
+                title: {
+                    el: "Χατζηκυριάκειο Ίδρυμα Παιδικής Προστασίας",
+                    en: "Chatzikyriakeio Foundation for Child Protection",
+                    fr: "Fondation Chatzikyriakeio pour la Protection de l'Enfance"
+                },
+                inclusionNote: {
+                    el: "Αγκάλιασε ορφανά, άπορα και προσφυγοπούλες του 1922, προσφέροντας μόρφωση και επαγγελματική κατάρτιση.",
+                    en: "Embraced orphans and 1922 refugee girls, offering education and vocational training.",
+                    fr: "A accueilli orphelines et jeunes réfugiées de 1922, offrant éducation et formation professionnelle."
+                },
+                description: {
+                    el: "Ιδρύθηκε το 1889 από τον Ιωάννη και τη Μαριγώ Χατζηκυριακού. Μετά το 1922 αγκάλιασε προσφυγοπούλες προσφέροντας μόρφωση και επαγγελματικές δεξιότητες.",
+                    en: "Founded in 1889 by Ioannis and Marigo Chatzikyriakou. After 1922 it embraced young refugee girls with schooling and crafts.",
+                    fr: "Fondée en 1889 par Ioannis et Marigo Chatzikyriakou. Après 1922, elle a accueilli des jeunes filles réfugiées."
+                },
+                quiz: {
+                    type: "builtin",
+                    externalUrl: "",
+                    question: {
+                        el: "Πώς βοήθησε το Χατζηκυριάκειο Ίδρυμα τα προσφυγόπουλα του 1922;",
+                        en: "How did the Chatzikyriakeio Foundation help the 1922 refugee girls?",
+                        fr: "Comment la Fondation Chatzikyriakeio a-t-elle aidé les jeunes réfugiées de 1922 ?"
+                    },
+                    options: {
+                        el: ["Μόνο με τροφή", "Με σχολική μόρφωση και επαγγελματική κατάρτιση (ραπτική, υφαντική)", "Με αποστολή στο εξωτερικό"],
+                        en: ["Only with food", "With schooling and vocational training (sewing, weaving)", "By sending them abroad"],
+                        fr: ["Uniquement par la nourriture", "Par une scolarité et une formation professionnelle", "En les envoyant à l'étranger"]
+                    },
+                    correctIndex: 1,
+                    knowledgeCard: {
+                        el: "Η μόρφωση και η τέχνη έδωσαν στα κορίτσια αυτονομία και αξιοπρεπή κοινωνική ένταξη.",
+                        en: "Education and crafts gave the girls autonomy and dignified social integration.",
+                        fr: "L'éducation et l'artisanat ont donné aux jeunes filles autonomie et dignité."
+                    }
+                }
+            }
+        ];
+
+        let pois = [];
+        let selectedIdx = 0;
+        let pickerMap = null;
+        let pickerMarker = null;
+
+        window.onload = async function() {
+            try {
+                const saved = localStorage.getItem('kallipoli_offline_studio_draft');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        pois = parsed;
+                    }
+                }
+            } catch (e) {}
+
+            if (pois.length === 0) {
+                pois = JSON.parse(JSON.stringify(starterTemplate));
+            }
+
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+
+            try {
+                await ensureLeafletLoaded();
+                if (typeof window.L !== 'undefined') {
+                    pickerMap = L.map('pickerMap').setView([37.9315, 23.6350], 15);
+                    L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+                        maxZoom: 19,
+                        attribution: '&copy; OpenStreetMap'
+                    }).addTo(pickerMap);
+
+                    pickerMap.on('click', (e) => {
+                        document.getElementById('fLat').value = e.latlng.lat.toFixed(6);
+                        document.getElementById('fLng').value = e.latlng.lng.toFixed(6);
+                        updatePickerMarker(e.latlng.lat, e.latlng.lng);
+                    });
+                }
+            } catch (err) {
+                console.warn('Picker map could not load:', err);
+            }
+
+            renderSidebar();
+            selectPoi(0);
+        };
+
+        function persistDraft() {
+            try {
+                localStorage.setItem('kallipoli_offline_studio_draft', JSON.stringify(pois));
+            } catch (e) {}
+        }
+
+        function renderSidebar() {
+            const list = document.getElementById('poiSidebarList');
+            document.getElementById('poiCount').textContent = pois.length;
+            list.innerHTML = '';
+
+            pois.forEach((poi, idx) => {
+                const isSelected = idx === selectedIdx;
+                const badgeText = poi.quiz?.type === 'google_form' ? 'Form' : poi.quiz?.type === 'kahoot' ? 'Kahoot' : 'Quiz';
+                const item = document.createElement('div');
+                item.className = `p-2.5 rounded-xl border text-xs cursor-pointer flex items-center justify-between gap-2 transition ${
+                    isSelected ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                }`;
+                item.onclick = () => selectPoi(idx);
+                item.innerHTML = `
+                    <div class="truncate font-semibold">
+                        <span class="opacity-70 mr-1">${idx + 1}.</span> ${poi.title?.el || 'Χωρίς τίτλο'}
+                    </div>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}">
+                        ${badgeText}
+                    </span>
+                `;
+                list.appendChild(item);
+            });
+        }
+
+        function selectPoi(idx) {
+            if (idx < 0 || !pois[idx]) return;
+            selectedIdx = idx;
+            const poi = pois[idx];
+
+            document.getElementById('fLat').value = poi.lat;
+            document.getElementById('fLng').value = poi.lng;
+            document.getElementById('fYear').value = poi.year || '';
+
+            document.getElementById('fTitleEl').value = poi.title?.el || '';
+            document.getElementById('fTitleEn').value = poi.title?.en || '';
+            document.getElementById('fTitleFr').value = poi.title?.fr || '';
+
+            document.getElementById('fIncEl').value = poi.inclusionNote?.el || '';
+            document.getElementById('fIncEn').value = poi.inclusionNote?.en || '';
+            document.getElementById('fIncFr').value = poi.inclusionNote?.fr || '';
+
+            document.getElementById('fDescEl').value = poi.description?.el || '';
+            document.getElementById('fDescEn').value = poi.description?.en || '';
+            document.getElementById('fDescFr').value = poi.description?.fr || '';
+
+            document.getElementById('fImageUrl').value = poi.image || '';
+            document.getElementById('fVideoUrl').value = poi.videoUrl || '';
+            document.getElementById('fAudioEl').value = poi.audioUrl?.el || '';
+            document.getElementById('fAudioEn').value = poi.audioUrl?.en || '';
+            document.getElementById('fAudioFr').value = poi.audioUrl?.fr || '';
+
+            const q = poi.quiz || {};
+            document.getElementById('fQuizType').value = q.type || 'builtin';
+            document.getElementById('fQuizExtUrl').value = q.externalUrl || '';
+
+            document.getElementById('fQuizQEl').value = q.question?.el || '';
+            document.getElementById('fQuizQEn').value = q.question?.en || '';
+            document.getElementById('fQuizQFr').value = q.question?.fr || '';
+
+            const optsEl = q.options?.el || ['', '', ''];
+            document.getElementById('fOpt0El').value = optsEl[0] || '';
+            document.getElementById('fOpt1El').value = optsEl[1] || '';
+            document.getElementById('fOpt2El').value = optsEl[2] || '';
+
+            document.getElementById('fOptsEn').value = (q.options?.en || []).join(' | ');
+            document.getElementById('fOptsFr').value = (q.options?.fr || []).join(' | ');
+            document.getElementById('fCorrectIdx').value = String(q.correctIndex ?? 0);
+            document.getElementById('fKnowledgeEl').value = q.knowledgeCard?.el || '';
+
+            toggleQuizFields();
+            updatePickerMarker(poi.lat, poi.lng);
+            renderSidebar();
+        }
+
+        function updatePickerMarker(lat, lng) {
+            if (!pickerMap || typeof window.L === 'undefined') return;
+            if (pickerMarker) pickerMap.removeLayer(pickerMarker);
+            pickerMarker = L.marker([lat, lng]).addTo(pickerMap);
+            pickerMap.setView([lat, lng], 16);
+        }
+
+        function toggleQuizFields() {
+            const type = document.getElementById('fQuizType').value;
+            const extBox = document.getElementById('extQuizBox');
+            const builtInBox = document.getElementById('builtInQuizBox');
+            if (type === 'google_form' || type === 'kahoot') {
+                extBox.classList.remove('hidden');
+                builtInBox.classList.add('hidden');
+            } else {
+                extBox.classList.add('hidden');
+                builtInBox.classList.remove('hidden');
+            }
+        }
+
+        function saveCurrentPoi(e) {
+            e.preventDefault();
+            const existing = pois[selectedIdx] || { id: Date.now() };
+            const titleEl = document.getElementById('fTitleEl').value.trim();
+            const titleEn = document.getElementById('fTitleEn').value.trim() || titleEl;
+            const titleFr = document.getElementById('fTitleFr').value.trim() || titleEl;
+
+            const descEl = document.getElementById('fDescEl').value.trim();
+            const descEn = document.getElementById('fDescEn').value.trim() || descEl;
+            const descFr = document.getElementById('fDescFr').value.trim() || descEl;
+
+            const incEl = document.getElementById('fIncEl').value.trim() || descEl;
+            const incEn = document.getElementById('fIncEn').value.trim() || incEl;
+            const incFr = document.getElementById('fIncFr').value.trim() || incEl;
+
+            const optsEl = [
+                document.getElementById('fOpt0El').value.trim(),
+                document.getElementById('fOpt1El').value.trim(),
+                document.getElementById('fOpt2El').value.trim()
+            ];
+            const optsEnRaw = document.getElementById('fOptsEn').value.split('|').map(s => s.trim()).filter(Boolean);
+            const optsFrRaw = document.getElementById('fOptsFr').value.split('|').map(s => s.trim()).filter(Boolean);
+
+            const qEl = document.getElementById('fQuizQEl').value.trim();
+            const qEn = document.getElementById('fQuizQEn').value.trim() || qEl;
+            const qFr = document.getElementById('fQuizQFr').value.trim() || qEl;
+            const kEl = document.getElementById('fKnowledgeEl').value.trim() || descEl;
+
+            pois[selectedIdx] = {
+                id: existing.id,
+                lat: parseFloat(document.getElementById('fLat').value),
+                lng: parseFloat(document.getElementById('fLng').value),
+                year: document.getElementById('fYear').value.trim() || '1927–2027',
+                image: document.getElementById('fImageUrl').value.trim() || `https://placehold.co/800x450/162b47/ffffff?text=${encodeURIComponent(titleEl)}`,
+                videoUrl: document.getElementById('fVideoUrl').value.trim(),
+                audioUrl: {
+                    el: document.getElementById('fAudioEl').value.trim(),
+                    en: document.getElementById('fAudioEn').value.trim(),
+                    fr: document.getElementById('fAudioFr').value.trim()
+                },
+                title: { el: titleEl, en: titleEn, fr: titleFr },
+                inclusionNote: { el: incEl, en: incEn, fr: incFr },
+                description: { el: descEl, en: descEn, fr: descFr },
+                quiz: {
+                    type: document.getElementById('fQuizType').value,
+                    externalUrl: document.getElementById('fQuizExtUrl').value.trim(),
+                    question: { el: qEl, en: qEn, fr: qFr },
+                    options: {
+                        el: optsEl,
+                        en: optsEnRaw.length === 3 ? optsEnRaw : optsEl,
+                        fr: optsFrRaw.length === 3 ? optsFrRaw : optsEl
+                    },
+                    correctIndex: parseInt(document.getElementById('fCorrectIdx').value, 10) || 0,
+                    knowledgeCard: { el: kEl, en: kEl, fr: kEl }
+                }
+            };
+
+            persistDraft();
+            renderSidebar();
+            showToast("Οι αλλαγές αποθηκεύτηκαν! Πατήστε «Εξαγωγή pois.json» όταν είστε έτοιμοι.");
+        }
+
+        function addNewPoi() {
+            pois.push({
+                id: Date.now(),
+                lat: 37.9315,
+                lng: 23.6350,
+                year: "1927–2027",
+                image: "",
+                videoUrl: "",
+                audioUrl: { el: "", en: "", fr: "" },
+                title: { el: "Νέο Σημείο", en: "New Landmark", fr: "Nouveau Point" },
+                inclusionNote: { el: "", en: "", fr: "" },
+                description: { el: "Περιγραφή σημείου...", en: "", fr: "" },
+                quiz: {
+                    type: "builtin",
+                    externalUrl: "",
+                    question: { el: "Ερώτηση;", en: "", fr: "" },
+                    options: { el: ["Επιλογή A", "Επιλογή B", "Επιλογή Γ"], en: [], fr: [] },
+                    correctIndex: 0,
+                    knowledgeCard: { el: "", en: "", fr: "" }
+                }
+            });
+            persistDraft();
+            selectPoi(pois.length - 1);
+            showToast("Προστέθηκε νέο σημείο.");
+        }
+
+        function deleteSelectedPoi() {
+            if (pois.length <= 1) {
+                showToast("Πρέπει να υπάρχει τουλάχιστον 1 σημείο.");
+                return;
+            }
+            pois.splice(selectedIdx, 1);
+            persistDraft();
+            selectedIdx = Math.max(0, selectedIdx - 1);
+            selectPoi(selectedIdx);
+            showToast("Το σημείο διαγράφηκε.");
+        }
+
+        function importJsonFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data) && data.length > 0) {
+                        pois = data;
+                        persistDraft();
+                        selectPoi(0);
+                        showToast("Το αρχείο pois.json φορτώθηκε επιτυχώς!");
+                    } else {
+                        showToast("Μη έγκυρη μορφή JSON.");
+                    }
+                } catch (err) {
+                    showToast("Σφάλμα ανάγνωσης αρχείου JSON.");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function downloadJsonFile() {
+            const jsonStr = JSON.stringify(pois, null, 2);
+            const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = "pois.json";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showToast("Το αρχείο pois.json κατέβηκε!");
+        }
+
+        function loadStarterTemplate() {
+            pois = JSON.parse(JSON.stringify(starterTemplate));
+            persistDraft();
+            selectPoi(0);
+            showToast("Φορτώθηκε το πρότυπο της Καλλίπολης.");
+        }
+
+        function previewRawJson() {
+            document.getElementById('rawJsonTextarea').value = JSON.stringify(pois, null, 2);
+            document.getElementById('jsonPreviewModal').classList.remove('hidden');
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+
+        function copyJsonToClipboard() {
+            const textarea = document.getElementById('rawJsonTextarea');
+            textarea.select();
+            document.execCommand('copy');
+            showToast("Το JSON αντιγράφηκε στο πρόχειρο!");
+        }
+
+        function showToast(msg) {
+            const box = document.getElementById('toastBox');
+            document.getElementById('toastMessage').textContent = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 4000);
+        }
+    </script>
+</body>
+</html>
